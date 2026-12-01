@@ -1,5 +1,6 @@
 import { apiConfigured, apiFetch } from '../api/client'
 import TagPicker from '../components/TagPicker'
+import TagItemsModal from '../components/TagItemsModal'
 import { useState, useEffect, useRef } from "react"
 import { Link } from "react-router-dom"
 import { useAuth } from "../context/AuthContext"
@@ -98,24 +99,71 @@ function PieChart({ data }) {
   )
 }
 
+function usageTimezone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' }
+}
+
+export function summarizeUsage(days = []) {
+  const sum = (rows, key) => rows.reduce((total, row) => total + (row[key] || 0), 0)
+  const week = days.slice(-7)
+  return {
+    week: sum(week, 'prompts'),
+    month: sum(days, 'prompts'),
+    confirmed: sum(days, 'confirmed'),
+    rejected: sum(days, 'rejected'),
+    strip: days.slice(-14),
+  }
+}
+
+export function UsageSummary({ summary }) {
+  const peak = Math.max(1, ...summary.strip.map(day => day.prompts))
+  const width = 112, height = 28, gap = 2
+  const bar = summary.strip.length ? (width - gap * (summary.strip.length - 1)) / summary.strip.length : 0
+  return (
+    <span className="usage-summary">
+      <span className="usage-figure">{summary.week}</span>
+      <span className="usage-caption">prompts in the last 7 days</span>
+      <svg className="usage-strip" viewBox={`0 0 ${width} ${height}`} role="img"
+        aria-label={`Prompts per day for the last ${summary.strip.length} days`}>
+        {summary.strip.map((day, index) => {
+          const barHeight = day.prompts ? Math.max(3, (day.prompts / peak) * height) : 1
+          return (
+            <rect key={day.date} x={index * (bar + gap)} y={height - barHeight} width={bar} height={barHeight}
+              rx="1.5" className={day.prompts ? 'usage-bar' : 'usage-bar usage-bar-empty'}>
+              <title>{`${day.date}: ${day.prompts} prompt${day.prompts === 1 ? '' : 's'}`}</title>
+            </rect>
+          )
+        })}
+      </svg>
+      <span className="usage-caption">{summary.month} in 30 days · {summary.confirmed} change{summary.confirmed === 1 ? '' : 's'} confirmed</span>
+    </span>
+  )
+}
+
 function DashboardAnalytics({ priority, status, tasks, reminders, notes, tags, userId }) {
   const [expanded, setExpanded] = useState(null)
+  const [openTag, setOpenTag] = useState(null)
   const [usage, setUsage] = useState(null)
   const [usageError, setUsageError] = useState(false)
   const connected = apiConfigured()
+  const { typing, messages } = useAi()
+  // Settled proposals: a confirmation or rejection changes the counts.
+  const settled = messages.reduce((total, message) => (
+    total + (message.proposals || []).filter(proposal => proposal.status && proposal.status !== 'pending').length
+  ), 0)
 
   useEffect(() => {
-    if (!connected) return
+    // Refetch once a reply has finished, not on every streamed word.
+    if (!connected || typing) return
     let active = true
-    apiFetch('/v1/conversations?limit=50')
-      .then(threads => {
-        if (active) {
-          setUsage(threads.reduce((prompts, thread) => prompts + Math.floor(thread.message_count / 2), 0))
-        }
-      })
+    const load = () => apiFetch(`/v1/bobby/usage?days=30&timezone=${encodeURIComponent(usageTimezone())}`)
+      .then(result => { if (active) { setUsage(result); setUsageError(false) } })
       .catch(() => { if (active) setUsageError(true) })
-    return () => { active = false }
-  }, [connected, userId])
+    load()
+    const onFocus = () => { if (document.visibilityState !== 'hidden') load() }
+    window.addEventListener('focus', onFocus)
+    return () => { active = false; window.removeEventListener('focus', onFocus) }
+  }, [connected, userId, typing, settled])
 
   const counts = new Map()
   for (const record of [...tasks, ...reminders, ...notes]) {
@@ -130,14 +178,20 @@ function DashboardAnalytics({ priority, status, tasks, reminders, notes, tags, u
   const other = tagData.slice(5).reduce((sum, item) => sum + item.value, 0)
   if (other) tagChart.push({ label: 'Other tags', value: other, color: '#94A3B8' })
 
-  const usageData = usage === null ? [] : [{ label: 'Retained prompts', value: usage, color: '#6ACE8D' }]
+  const usageSummary = usage ? summarizeUsage(usage.days) : null
+  const usageDetails = usageSummary ? [
+    { label: 'Prompts, last 7 days', value: usageSummary.week },
+    { label: 'Prompts, last 30 days', value: usageSummary.month },
+    { label: 'Changes confirmed', value: usageSummary.confirmed },
+    { label: 'Changes declined', value: usageSummary.rejected },
+  ] : []
   const charts = [
     { id: 'priority', title: 'Tasks by Priority', data: priority },
     { id: 'status', title: 'Task Status', data: status },
     { id: 'tags', title: 'Count by Tag', data: tagChart, details: tagData,
-      description: 'Tasks, reminders, and notes. Items with multiple tags count once per tag.' },
-    { id: 'usage', title: 'Bobby Usage', data: usageData,
-      description: 'Counts prompts kept in the 50 most recent retained conversations.' },
+      description: 'Tasks, reminders, and notes. Items with multiple tags count once per tag. Click a tag to see everything that has it.' },
+    { id: 'usage', title: 'Bobby Usage', data: [], details: usageDetails,
+      description: 'Questions you asked Bobby and the changes you confirmed, counted per day on your own calendar. Only the counts are kept, never what was said, whether or not chats are saved. Counting began with this update.' },
   ]
 
   return (
@@ -147,9 +201,9 @@ function DashboardAnalytics({ priority, status, tasks, reminders, notes, tags, u
           <button type="button" className="dash-chart-trigger" aria-expanded={expanded === id}
             onClick={() => setExpanded(current => current === id ? null : id)}>
             <span className="dash-chart-title">{title}</span>
-            {id === 'usage' && usage === null ? (
+            {id === 'usage' ? (usageSummary ? <UsageSummary summary={usageSummary} /> : (
               <span className="dash-chart-unavailable">{!connected || usageError ? 'Unavailable' : 'Loading…'}</span>
-            ) : (
+            )) : (
               <PieChart data={data} />
             )}
           </button>
@@ -159,7 +213,15 @@ function DashboardAnalytics({ priority, status, tasks, reminders, notes, tags, u
               {details.length ? (
                 <ul>
                   {details.map(item => (
-                    <li key={item.id ?? item.label}><span>{item.label}</span><strong>{item.value}</strong></li>
+                    <li key={item.id ?? item.label}>
+                      {id === 'tags' ? (
+                        <button type="button" className="dash-tag-row" aria-label={`Show everything tagged ${item.label}`}
+                          onClick={() => setOpenTag(tags.find(tag => String(tag.id) === String(item.id)))}>
+                          <span><span className="tag-chip" style={{ background: item.color }}>#{item.label}</span></span>
+                          <strong>{item.value} ›</strong>
+                        </button>
+                      ) : <><span>{item.label}</span><strong>{item.value}</strong></>}
+                    </li>
                   ))}
                 </ul>
               ) : <p>{id === 'tags' ? 'No tags yet.' : 'No usage data available.'}</p>}
@@ -167,6 +229,9 @@ function DashboardAnalytics({ priority, status, tasks, reminders, notes, tags, u
           )}
         </div>
       ))}
+      {openTag && (
+        <TagItemsModal tag={openTag} records={{ tasks, reminders, notes }} onClose={() => setOpenTag(null)} />
+      )}
     </div>
   )
 }
@@ -828,7 +893,15 @@ export default function Dashboard() {
       }
     }
     load()
-    return () => { cancelled = true }
+    // Bobby confirmations and changes from other tabs or the phone.
+    const onChange = () => { if (document.visibilityState !== 'hidden') void load() }
+    window.addEventListener('planner:changed', onChange)
+    document.addEventListener('visibilitychange', onChange)
+    return () => {
+      cancelled = true
+      window.removeEventListener('planner:changed', onChange)
+      document.removeEventListener('visibilitychange', onChange)
+    }
   }, [user.id])
 
   /* Sync ai-chat widget with pop-out state */

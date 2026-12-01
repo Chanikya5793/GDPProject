@@ -354,6 +354,42 @@
   overflow-wrap: anywhere;
 }
 
+.usage-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 120px;
+  justify-content: center;
+}
+
+.usage-figure {
+  font-size: 1.6rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text);
+}
+
+.usage-caption {
+  font-size: 0.7rem;
+  color: var(--muted);
+  line-height: 1.3;
+}
+
+.usage-strip {
+  width: min(100%, 112px);
+  height: 28px;
+  margin: 4px 0;
+}
+
+.usage-bar {
+  fill: var(--green-mid, #6ACE8D);
+}
+
+.usage-bar-empty {
+  fill: var(--border);
+}
+
 .dash-chart-title {
   font-size: 0.75rem;
   font-weight: 700;
@@ -877,3 +913,28 @@
   }
 
 }
+
+/* Count by Tag: each tag row opens everything that carries it */
+.dash-tag-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; padding: 4px 0; background: none; border: 0; cursor: pointer;
+  color: inherit; font: inherit; text-align: left;
+}
+.dash-tag-row:hover strong, .dash-tag-row:focus-visible strong { color: var(--green); }
+.tag-items-modal { max-width: 480px; }
+.tag-items-modal .modal-title { display: flex; align-items: center; gap: 8px; font-size: 1rem; }
+.tag-items-modal .modal-title > span:last-child { color: var(--muted); font-weight: 500; }
+.tag-items-empty { color: var(--muted); margin: 8px 0; }
+.tag-items-group h3 {
+  font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--muted); margin: 14px 0 6px;
+}
+.tag-items-group h3 span { font-weight: 500; margin-left: 4px; }
+.tag-items-group ul { list-style: none; margin: 0; padding: 0; }
+.tag-items-group li a {
+  display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px;
+  border-radius: 8px; color: var(--text); text-decoration: none;
+}
+.tag-items-group li a:hover, .tag-items-group li a:focus-visible { background: var(--off); }
+.tag-item-date { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
+.tag-item-done .tag-item-title { text-decoration: line-through; opacity: 0.6; }

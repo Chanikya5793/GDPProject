@@ -23,6 +23,9 @@ from .config import get_settings
 from .models import (
     ActionProposal,
     AiProviderInfo,
+    BobbyUsage,
+    BobbyUsageDay,
+    BobbyUsageTotals,
     ChatRequest,
     ChatResponse,
     ChatTurn,
@@ -54,6 +57,7 @@ from .proposals import InvalidProposal
 from .rag import AgentStep
 from .ratelimit import RateLimitExceeded
 from .repository import (
+    USAGE_METRICS,
     IdempotencyConflict,
     NotFound,
     ProposalStateError,
@@ -102,6 +106,38 @@ def local_today(timezone_name: str) -> date:
         return datetime.now(ZoneInfo(timezone_name)).date()
     except (ZoneInfoNotFoundError, ValueError):
         return datetime.now(timezone.utc).date()
+
+
+def known_zone(timezone_name: Optional[str]) -> Optional[str]:
+    """The zone name if it is a real IANA zone, else None."""
+    if not timezone_name:
+        return None
+    try:
+        ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+    return timezone_name
+
+
+def note_usage(
+    services: Container, uid: str, metric: str, dedupe_key: str,
+    timezone_name: Optional[str] = None,
+) -> None:
+    """Count one Bobby prompt or proposal outcome on the student's own day.
+
+    Only the count is stored. It is independent of chat retention, and a
+    failure here must never fail the question or confirmation it describes.
+    Confirmations carry no zone, so they fall back to the zone the student
+    last asked from.
+    """
+    try:
+        zone = known_zone(timezone_name)
+        day_zone = zone or services.repository.usage_timezone(uid) or "UTC"
+        services.repository.record_usage(
+            uid, local_today(day_zone), metric, dedupe_key, timezone_name=zone,
+        )
+    except Exception:  # pragma: no cover - logged, never raised
+        logging.getLogger(__name__).warning("Could not record Bobby usage", exc_info=True)
 
 
 def _rationale(action) -> str:
@@ -769,6 +805,7 @@ def create_app(container: Container | None = None) -> FastAPI:
                 status_code=502,
                 detail="The assistant could not answer that. Please try again.",
             ) from exc
+        note_usage(services, user.uid, "prompts", body.request_id, body.timezone)
         response = build_chat_response(
             services, user.uid, answer, citations, disclosure, generated
         )
@@ -832,6 +869,8 @@ def create_app(container: Container | None = None) -> FastAPI:
                 detail="The assistant took too long to answer. Please try again.",
             ) from exc
 
+        note_usage(services, user.uid, "prompts", body.request_id, body.timezone)
+
         def events():
             item = first
             while True:
@@ -881,6 +920,28 @@ def create_app(container: Container | None = None) -> FastAPI:
         return StreamingResponse(
             events(), media_type="text/event-stream", headers=SSE_HEADERS,
         )
+
+    @app.get("/v1/bobby/usage", response_model=BobbyUsage)
+    def bobby_usage(
+        user: CurrentUser, services: ContainerDep,
+        days: Annotated[int, Query(ge=1, le=90)] = 30,
+        tz: Annotated[Optional[str], Query(alias="timezone", max_length=100)] = None,
+    ):
+        """Prompts and proposal outcomes per day, oldest first, zeros included."""
+        zone = known_zone(tz) or services.repository.usage_timezone(user.uid) or "UTC"
+        end = local_today(zone)
+        start = end - timedelta(days=days - 1)
+        counts = services.repository.list_usage(user.uid, start, end)
+        rows = [
+            BobbyUsageDay(date=day, **{
+                metric: counts.get(day, {}).get(metric, 0) for metric in USAGE_METRICS
+            })
+            for day in (start + timedelta(days=offset) for offset in range(days))
+        ]
+        totals = BobbyUsageTotals(**{
+            metric: sum(getattr(row, metric) for row in rows) for metric in USAGE_METRICS
+        })
+        return BobbyUsage(timezone=zone, days=rows, totals=totals)
 
     @app.get("/v1/conversations", response_model=list[Conversation])
     def list_conversations(
@@ -936,6 +997,7 @@ def create_app(container: Container | None = None) -> FastAPI:
             services.vector_store.delete_record(
                 user.uid, confirmed.entity_type, confirmed.record_id
             )
+        note_usage(services, user.uid, "confirmed", proposal_id)
         return confirmed
 
     @app.post("/v1/proposals/{proposal_id}/reject", response_model=ActionProposal)
@@ -943,7 +1005,9 @@ def create_app(container: Container | None = None) -> FastAPI:
         proposal_id: str, _body: RejectProposalRequest,
         user: CurrentUser, services: ContainerDep,
     ):
-        return services.proposals.reject(user.uid, proposal_id)
+        rejected = services.proposals.reject(user.uid, proposal_id)
+        note_usage(services, user.uid, "rejected", proposal_id)
+        return rejected
 
     @app.post("/v1/proposals/{proposal_id}/cancel", response_model=ActionProposal)
     def cancel_proposal(proposal_id: str, user: CurrentUser, services: ContainerDep):

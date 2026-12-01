@@ -420,6 +420,30 @@ class RejectProposalRequest(StrictModel):
     reason: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
 
 
+class BobbyUsageDay(StrictModel):
+    date: date
+    prompts: int = Field(default=0, ge=0)
+    confirmed: int = Field(default=0, ge=0)
+    rejected: int = Field(default=0, ge=0)
+
+
+class BobbyUsageTotals(StrictModel):
+    prompts: int = Field(default=0, ge=0)
+    confirmed: int = Field(default=0, ge=0)
+    rejected: int = Field(default=0, ge=0)
+
+
+class BobbyUsage(StrictModel):
+    """Counts only: how often Bobby was asked and what came of its changes.
+
+    Kept apart from chat retention on purpose. Retention stores what was said;
+    this stores that something was said, per day, and nothing else.
+    """
+    timezone: str
+    days: List[BobbyUsageDay]
+    totals: BobbyUsageTotals
+
+
 class DeterministicRecommendation(StrictModel):
     kind: Literal["deadline", "overload", "conflict", "priority", "reschedule"]
     record_ids: List[str]

@@ -1258,3 +1258,9 @@
 .input-error {
   border-color: var(--red);
 }
+.task-card-compact .tag-chips {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  margin-left: auto;
+}

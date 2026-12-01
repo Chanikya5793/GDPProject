@@ -8,6 +8,7 @@ import { Check, ChevronDown, Calendar as CalIcon, Columns3, LayoutList, Calendar
 import '../css/Calendar.css'
 import LoadFailed from '../components/LoadFailed'
 import SubmitButton, { SubmitError, useSubmit } from '../components/SubmitButton'
+import { usePlannerRefresh } from '../api/plannerEvents'
 
 /* ── helpers ── */
 
@@ -733,6 +734,9 @@ export default function Calendar() {
     }).catch(error => setLoadError(error.message || 'Could not load your calendar.'))
       .finally(() => setLoading(false))
   }, [user.id])
+
+  usePlannerRefresh(() => Promise.all([getTasks(user.id), getReminders(user.id)])
+    .then(([t, r]) => { setTasks(t); setReminders(r) }).catch(() => {}))
 
   const handleToggle = async (id) => {
     const updated = await toggleTask(id)
