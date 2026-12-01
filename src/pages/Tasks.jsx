@@ -1,4 +1,6 @@
 import TagPicker from '../components/TagPicker'
+import TagChips from '../components/TagChips'
+import { getTags } from '../api/tags'
 
 import { useState, useEffect, useRef } from 'react'
 import { useAuth } from '../context/AuthContext'
@@ -17,6 +19,7 @@ import { groupTasksByDate } from '../utils/taskGroups'
 import '../css/Tasks.css'
 import LoadFailed from '../components/LoadFailed'
 import SubmitButton, { SubmitError, useSubmit } from '../components/SubmitButton'
+import { usePlannerRefresh } from '../api/plannerEvents'
 
 // ─── date helpers ────────────────────────────────────────────────────────────
 
@@ -249,7 +252,7 @@ function TaskModal({ task, categories, onSave, onClose, defaultPriority, default
 
 // ─── TaskCard (updated: escalation badges, fixed overdue color) ───────────────
 
-function TaskCard({ task, onToggle, onEdit, onDelete, dueDateAlerts }) {
+function TaskCard({ task, tags, onToggle, onEdit, onDelete, dueDateAlerts }) {
   const isOverdue = !task.completed && task.dueDate && task.dueDate < today()
   const ep = getEffectivePriority(task)
   // Overdue → muted gray "past-due" card (the red left border + ⚠ flag it);
@@ -288,6 +291,7 @@ function TaskCard({ task, onToggle, onEdit, onDelete, dueDateAlerts }) {
             )}
             <RepeatBadge recurrence={task.recurrence} />
           </div>
+          <TagChips ids={task.tagIds} tags={tags} />
           <span className={`task-date-compact${isOverdue ? ' overdue' : ''}`}>
             {isOverdue && '⚠ '}{formatDate(task.dueDate)}
           </span>
@@ -439,6 +443,7 @@ export default function Tasks() {
   const dailyLimit = Number(settings.dailyTaskLimit) || DEFAULT_DAILY_TASK_LIMIT
   const [tasks, setTasks] = useState([])
   const [categories, setCategories] = useState([])
+  const [tags, setTags] = useState([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [actionError, setActionError] = useState('')
@@ -462,6 +467,15 @@ export default function Tasks() {
       setCategories(c)
     }).catch(error => setLoadError(error.message || 'Could not load your tasks.'))
       .finally(() => setLoading(false))
+  }, [user.id])
+
+  const refreshTags = () => getTags().then(setTags).catch(() => {})
+  usePlannerRefresh(() => Promise.all([getTasks(user.id), getTags()])
+    .then(([t, tg]) => { setTasks(t); setTags(tg) }).catch(() => {}))
+  useEffect(() => {
+    let active = true
+    getTags().then(value => { if (active) setTags(value) }).catch(() => {})
+    return () => { active = false }
   }, [user.id])
 
   // Auto-balance: pull overflow off crowded future days without waiting for the
@@ -493,6 +507,7 @@ export default function Tasks() {
   const handleSave = async (form) => {
     const { reminders: remindersList = [], ...taskData } = form
     setActionError('')
+    void refreshTags()
     // Save failures throw to the modal, which shows them next to the button.
     if (modalTask) {
       const updated = await updateTask(modalTask.id, taskData)
@@ -568,7 +583,7 @@ export default function Tasks() {
   const renderCards = list => (
     <div className={view === 'grid' ? 'task-grid' : 'task-list'}>
       {list.map(task => (
-        <TaskCard key={task.id} task={task} onToggle={handleToggle} onEdit={handleEdit} onDelete={setConfirmDeleteId} dueDateAlerts={settings.dueDateAlerts} />
+        <TaskCard key={task.id} task={task} tags={tags} onToggle={handleToggle} onEdit={handleEdit} onDelete={setConfirmDeleteId} dueDateAlerts={settings.dueDateAlerts} />
       ))}
     </div>
   )

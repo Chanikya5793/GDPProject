@@ -1,4 +1,6 @@
 import TagPicker from '@/components/TagPicker';
+import TagChips from '@/components/TagChips';
+import { useTagCatalog } from '@/hooks/useTagCatalog';
 import { refreshPlannerData } from '@/api/plannerClient';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
@@ -124,6 +126,7 @@ export default function TasksScreen() {
   const [tasks, setTasks] = useState<Task[]>([]);
   usePlannerCacheUpdates('task', user?.id, setTasks);
   const [categories, setCategories] = useState<Category[]>([]);
+  const { tags: tagCatalog, reload: reloadTags } = useTagCatalog(user?.id);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<'active' | 'completed' | 'all'>('active');
@@ -205,6 +208,7 @@ export default function TasksScreen() {
     }
     setModalVisible(false);
     setEditingTask(null);
+    void reloadTags();
   };
 
   const applyMoves = useCallback(async (moves: RescheduleSuggestion[]) => {
@@ -474,6 +478,7 @@ export default function TasksScreen() {
                         </Text>
                       )}
                     </View>
+                    <TagChips tagIds={task.tagIds} catalog={tagCatalog} />
                   </View>
 
                   {/* Actions */}

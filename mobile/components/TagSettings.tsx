@@ -3,8 +3,9 @@ import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { createTag, deleteTag, getTags, updateTag } from '@/api/tags';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { PlannerRecordId, Tag } from '@/types';
+import { TAG_COLOR_NAMES, TAG_COLORS, tagBackground } from '@/utils/tagColors';
 
-const COLORS = ['#DBEAFE', '#DCFCE7', '#FEF3C7', '#F3E8FF', '#FEE2E2', '#E0E7FF', '#CCFBF1'];
+const COLORS: string[] = [...TAG_COLORS];
 
 export default function TagSettings() {
   const { colors, accent } = useAppTheme();
@@ -47,16 +48,24 @@ export default function TagSettings() {
   return (
     <View style={{ padding: 16, gap: 8, backgroundColor: colors.surface, borderRadius: 12 }}>
       <Text accessibilityRole="header" style={{ fontSize: 17, fontWeight: '600', color: colors.text }}>Tags</Text>
+      <Text style={{ color: colors.textMuted, fontSize: 13 }}>
+        Tags you create here can be added to any task, reminder or note.
+      </Text>
       {!tags && !error && <Text style={{ color: colors.textMuted }}>Loading tags…</Text>}
       {tags?.map(tag => (
         <View key={tag.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{
+            width: 18, height: 18, borderRadius: 9, marginRight: 10, backgroundColor: tagBackground(tag.color),
+            borderWidth: 1, borderColor: colors.border,
+          }} />
           <Text style={{ color: colors.text, flex: 1 }}>{tag.name}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${tag.name}`} disabled={busy}
             style={actionStyle} onPress={() => { setEditing(tag.id); setName(tag.name); setColor(tag.color); }}>
             <Text style={{ color: accent.primary }}>Edit</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${tag.name}`} disabled={busy}
-            style={actionStyle} onPress={() => Alert.alert('Delete tag?', tag.name, [
+            style={actionStyle} onPress={() => Alert.alert(`Delete “${tag.name}”?`,
+              'It disappears from every task, reminder and note that uses it. The items themselves are kept.', [
               { text: 'Cancel', style: 'cancel' },
               { text: 'Delete', style: 'destructive', onPress: () => { void changeTag(() => deleteTag(tag.id)); } },
             ])}>
@@ -71,7 +80,7 @@ export default function TagSettings() {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {COLORS.map((option, index) => (
           <Pressable key={option} accessibilityRole="radio" accessibilityState={{ checked: color === option }}
-            accessibilityLabel={['Blue', 'Green', 'Yellow', 'Purple', 'Red', 'Indigo', 'Teal'][index]}
+            accessibilityLabel={TAG_COLOR_NAMES[index] ?? option}
             disabled={busy} onPress={() => setColor(option)}
             style={{ backgroundColor: option, width: 44, height: 44, borderRadius: 8,
               borderWidth: color === option ? 3 : 1, borderColor: color === option ? accent.primary : colors.border }} />

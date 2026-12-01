@@ -2,9 +2,9 @@ import hashlib
 import secrets
 from contextvars import ContextVar
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from threading import RLock
-from typing import Dict, List, Optional, Protocol, Tuple
+from typing import Dict, List, Optional, Protocol, Set, Tuple
 
 from google.cloud import firestore
 from pydantic import TypeAdapter
@@ -33,6 +33,19 @@ CONTENT_ADAPTER = TypeAdapter(PlannerContent)
 # megabyte, so the oldest turns fall off rather than the write eventually
 # failing. Well past what the prompt replays.
 MAX_THREAD_MESSAGES = 60
+
+# Bobby usage is counted per day and per kind, nothing more. A prompt is
+# counted once per request_id and a proposal outcome once per proposal, so a
+# retried request or a replayed confirmation does not inflate the numbers.
+USAGE_METRICS = ("prompts", "confirmed", "rejected")
+# How long a request id is remembered for de-duplication. Clients retry
+# within seconds; a few days is far past any replay window.
+USAGE_DEDUPE_DAYS = 3
+
+
+def usage_key(metric: str, dedupe_key: str) -> str:
+    """The stored stand-in for a request or proposal id: a hash, never the id."""
+    return hashlib.sha256(f"{metric}:{dedupe_key}".encode()).hexdigest()[:40]
 
 
 def thread_title(text: str) -> str:
@@ -164,6 +177,12 @@ class PlannerRepository(Protocol):
     def delete_conversation(self, uid: str, conversation_id: str) -> bool: ...
     def delete_conversations(self, uid: str) -> int: ...
     def delete_chats(self, uid: str) -> int: ...
+    def record_usage(
+        self, uid: str, day: date, metric: str, dedupe_key: str,
+        timezone_name: Optional[str] = None,
+    ) -> bool: ...
+    def usage_timezone(self, uid: str) -> Optional[str]: ...
+    def list_usage(self, uid: str, start: date, end: date) -> Dict[date, Dict[str, int]]: ...
 
 
 class MemoryPlannerRepository:
@@ -181,7 +200,37 @@ class MemoryPlannerRepository:
         self.conversations: Dict[Tuple[str, str], ConversationDetail] = {}
         self.sync_markers: Dict[str, Dict[str, object]] = {}
         self.push_tokens: Dict[str, Dict[str, str]] = {}
+        self.usage: Dict[Tuple[str, date], Dict[str, int]] = {}
+        self.usage_keys: Set[Tuple[str, str]] = set()
+        self.usage_timezones: Dict[str, str] = {}
         self._lock = RLock()
+
+    def record_usage(
+        self, uid: str, day: date, metric: str, dedupe_key: str,
+        timezone_name: Optional[str] = None,
+    ) -> bool:
+        if metric not in USAGE_METRICS:
+            raise ValueError(f"Unknown usage metric: {metric}")
+        with self._lock:
+            if timezone_name:
+                self.usage_timezones[uid] = timezone_name
+            key = (uid, usage_key(metric, dedupe_key))
+            if key in self.usage_keys:
+                return False
+            self.usage_keys.add(key)
+            counts = self.usage.setdefault((uid, day), {})
+            counts[metric] = counts.get(metric, 0) + 1
+            return True
+
+    def usage_timezone(self, uid: str) -> Optional[str]:
+        return self.usage_timezones.get(uid)
+
+    def list_usage(self, uid: str, start: date, end: date) -> Dict[date, Dict[str, int]]:
+        with self._lock:
+            return {
+                day: dict(counts) for (owner, day), counts in self.usage.items()
+                if owner == uid and start <= day <= end
+            }
 
     def get_sync_marker(self, uid: str) -> Dict[str, object]:
         return deepcopy(self.sync_markers.get(uid, {"version": 0}))
@@ -868,6 +917,59 @@ class FirestorePlannerRepository:
 
         apply(transaction)
         return self.get_proposal(uid, proposal.proposal_id)
+
+    def _usage_days(self, uid: str):
+        return self.client.collection("users").document(uid).collection("usage")
+
+    def _usage_meta(self, uid: str):
+        return self.client.collection("users").document(uid).collection("meta").document("usage")
+
+    def record_usage(
+        self, uid: str, day: date, metric: str, dedupe_key: str,
+        timezone_name: Optional[str] = None,
+    ) -> bool:
+        if metric not in USAGE_METRICS:
+            raise ValueError(f"Unknown usage metric: {metric}")
+        now = datetime.now(timezone.utc)
+        marker = self.client.collection("users").document(uid).collection(
+            "usage_keys"
+        ).document(usage_key(metric, dedupe_key))
+        day_ref = self._usage_days(uid).document(day.isoformat())
+
+        @firestore.transactional
+        def apply(txn) -> bool:
+            if marker.get(transaction=txn).exists:
+                return False
+            # expires_at lets a Firestore TTL policy prune old markers.
+            txn.create(marker, {"expires_at": now + timedelta(days=USAGE_DEDUPE_DAYS)})
+            txn.set(day_ref, {
+                "date": day.isoformat(), metric: firestore.Increment(1), "updated_at": now,
+            }, merge=True)
+            return True
+
+        counted = apply(self.client.transaction())
+        if timezone_name:
+            self._usage_meta(uid).set({"timezone": timezone_name, "updated_at": now}, merge=True)
+        return counted
+
+    def usage_timezone(self, uid: str) -> Optional[str]:
+        snapshot = self._usage_meta(uid).get()
+        return (snapshot.to_dict() or {}).get("timezone") if snapshot.exists else None
+
+    def list_usage(self, uid: str, start: date, end: date) -> Dict[date, Dict[str, int]]:
+        # One document per day, fetched by id: at most `days` reads and no index.
+        refs = [
+            self._usage_days(uid).document((start + timedelta(days=offset)).isoformat())
+            for offset in range((end - start).days + 1)
+        ]
+        usage: Dict[date, Dict[str, int]] = {}
+        for snapshot in self.client.get_all(refs):
+            if snapshot.exists:
+                data = snapshot.to_dict() or {}
+                usage[date.fromisoformat(snapshot.id)] = {
+                    metric: int(data.get(metric, 0)) for metric in USAGE_METRICS
+                }
+        return usage
 
     def get_chat_response(self, uid: str, request_id: str) -> Optional[ChatResponse]:
         ref = self.client.collection("users").document(uid).collection("chats").document(request_id)

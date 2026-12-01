@@ -1,4 +1,6 @@
 import TagPicker from '@/components/TagPicker';
+import TagChips from '@/components/TagChips';
+import { useTagCatalog } from '@/hooks/useTagCatalog';
 import { refreshPlannerData } from '@/api/plannerClient';
 import { useState, useEffect, useCallback } from 'react';
 import {
@@ -45,6 +47,7 @@ export default function RemindersScreen() {
   const { colors, accent, appearance } = useAppTheme();
   const [reminders, setReminders] = useState<Reminder[]>([]);
   usePlannerCacheUpdates('reminder', user?.id, setReminders);
+  const { tags: tagCatalog, reload: reloadTags } = useTagCatalog(user?.id);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<'upcoming' | 'past' | 'all'>('upcoming');
@@ -98,6 +101,7 @@ export default function RemindersScreen() {
     }
     setModalVisible(false);
     setEditingRem(null);
+    void reloadTags();
   };
 
   const handleToggle = async (id: PlannerRecordId) => {
@@ -222,6 +226,7 @@ export default function RemindersScreen() {
                         {recurrenceLabel(rem.recurrence) ? `  ↻ ${recurrenceLabel(rem.recurrence)}` : ''}
                       </Text>
                       {rem.notes ? <Text style={[s.cardNotes, { color: colors.textMuted }]} numberOfLines={2}>{rem.notes}</Text> : null}
+                      <TagChips tagIds={rem.tagIds} catalog={tagCatalog} />
                     </View>
                     <View style={s.cardActions}>
                       <AskAiButton record={rem} kind="reminder" />

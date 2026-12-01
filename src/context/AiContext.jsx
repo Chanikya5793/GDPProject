@@ -3,6 +3,7 @@ import { apiConfigured, apiFetch, apiStream, idempotencyKey } from '../api/clien
 import { getSecureItem, removeSecureItem, setSecureItem } from '../security/cryptoStore'
 import { toHistory } from '../utils/chatHistory'
 import { useAuth } from './AuthContext'
+import { notifyPlannerChanged } from '../api/plannerEvents'
 
 const AiContext = createContext(null)
 
@@ -384,6 +385,9 @@ export function AiProvider({ children }) {
       }),
     })
     updateProposal(proposal.proposal_id, confirmed)
+    // Pages load once; without this a confirmed change (or a tag Bobby
+    // created) stayed invisible until a full reload.
+    notifyPlannerChanged({ entityType: confirmed.entity_type, source: 'bobby' })
     return confirmed
   }, [updateProposal])
 

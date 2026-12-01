@@ -16,7 +16,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { createStyles } from '@/theme/createStyles';
 import { modalAnimation } from '@/theme/appearance';
-import { getNotes, createNote, updateNote, deleteNote, getTags } from '@/api/notes';
+import { getNotes, createNote, updateNote, deleteNote } from '@/api/notes';
+import { useTagCatalog } from '@/hooks/useTagCatalog';
 import { Note, NoteAttachment, PlannerRecordId, Tag } from '@/types';
 import { assignedTags, hasTag, toggleTagId } from '@/utils/noteTags';
 import MarkdownText from '@/components/MarkdownText';
@@ -34,7 +35,7 @@ export default function NotesScreen() {
   const { colors, accent, appearance } = useAppTheme();
   const [notes, setNotes] = useState<Note[]>([]);
   usePlannerCacheUpdates('note', user?.id, setNotes);
-  const [tags, setTags] = useState<Tag[]>([]);
+  const { tags } = useTagCatalog(user?.id);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
@@ -43,9 +44,7 @@ export default function NotesScreen() {
 
   const loadData = useCallback(async () => {
     if (!user) return;
-    const [n, t] = await Promise.all([getNotes(user.id), getTags()]);
-    setNotes(n);
-    setTags(t);
+    setNotes(await getNotes(user.id));
     setLoading(false);
   }, [user]);
 

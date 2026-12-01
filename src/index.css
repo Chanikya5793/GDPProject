@@ -1372,3 +1372,128 @@ button { font-family: inherit; cursor: pointer; }
 }
 .verify-banner-actions { display: flex; gap: 8px; margin-left: auto; }
 .verify-banner-status { flex-basis: 100%; color: var(--muted, #6b7280); font-size: 0.7812rem; }
+
+/* Tag chips: pastel tag colors always carry dark text, in both themes */
+.tag-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: #1F2937;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  white-space: nowrap;
+}
+
+.tag-picker-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tag-picker-option {
+  position: relative;
+  cursor: pointer;
+  user-select: none;
+}
+
+.tag-picker-option input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.tag-picker-option .tag-chip {
+  font-size: 0.75rem;
+  padding: 4px 10px;
+  opacity: 0.55;
+  border: 2px solid transparent;
+}
+
+.tag-picker-option input:checked + .tag-chip {
+  opacity: 1;
+  border-color: var(--green);
+}
+
+.tag-picker-option input:focus-visible + .tag-chip {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
+.tag-picker-empty {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  margin: 0;
+}
+
+.tag-picker-empty a { color: var(--green); }
+
+.tag-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.tag-swatch {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.tag-swatch input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.tag-swatch.selected {
+  border: 3px solid var(--green);
+}
+
+.tag-swatch:focus-within {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
+.tag-swatch-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.tag-swatch-custom input[type="color"] {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: none;
+  cursor: pointer;
+}
+
+.tag-swatch-custom.selected input[type="color"] {
+  border: 3px solid var(--green);
+}

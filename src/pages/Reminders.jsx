@@ -1,4 +1,6 @@
 import TagPicker from '../components/TagPicker'
+import TagChips from '../components/TagChips'
+import { getTags } from '../api/tags'
 import { useState, useEffect } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { getReminders, createReminder, updateReminder, deleteReminder } from '../api/reminders'
@@ -9,6 +11,7 @@ import AskAiButton from '../components/AskAiButton'
 import '../css/Reminders.css'
 import LoadFailed from '../components/LoadFailed'
 import SubmitButton, { SubmitError, useSubmit } from '../components/SubmitButton'
+import { usePlannerRefresh } from '../api/plannerEvents'
 
 function localDateStr(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -116,7 +119,7 @@ function ReminderModal({ reminder, onSave, onClose }) {
   )
 }
 
-function ReminderCard({ reminder, onEdit, onDelete }) {
+function ReminderCard({ reminder, tags, onEdit, onDelete }) {
   const todayStr = today()
   const isOverdue = reminder.date < todayStr
   const isToday = reminder.date === todayStr
@@ -141,6 +144,7 @@ function ReminderCard({ reminder, onEdit, onDelete }) {
           {isToday && !isOverdue && <span style={{ color: 'var(--green)', fontWeight: 600, fontSize: '0.75rem' }}>📅 Today</span>}
           {!isOverdue && !isToday && <span style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Upcoming</span>}
           <RepeatBadge recurrence={reminder.recurrence} />
+          <TagChips ids={reminder.tagIds} tags={tags} />
         </div>
         {reminder.notes && <div className="rem-notes">{reminder.notes}</div>}
       </div>
@@ -160,6 +164,7 @@ function ReminderCard({ reminder, onEdit, onDelete }) {
 export default function Reminders() {
   const { user } = useAuth()
   const [reminders, setReminders] = useState([])
+  const [tags, setTags] = useState([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [view, setView] = useState('list')
@@ -174,7 +179,17 @@ export default function Reminders() {
       .finally(() => setLoading(false))
   }, [user.id])
 
+  const refreshTags = () => getTags().then(setTags).catch(() => {})
+  usePlannerRefresh(() => Promise.all([getReminders(user.id), getTags()])
+    .then(([r, tg]) => { setReminders(r); setTags(tg) }).catch(() => {}))
+  useEffect(() => {
+    let active = true
+    getTags().then(value => { if (active) setTags(value) }).catch(() => {})
+    return () => { active = false }
+  }, [user.id])
+
   const handleSave = async (form) => {
+    void refreshTags()
     if (modalReminder) {
       const updated = await updateReminder(modalReminder.id, form)
       setReminders(prev => prev.map(r => r.id === modalReminder.id ? updated : r))
@@ -267,10 +282,10 @@ export default function Reminders() {
                 </div>
                 {view === 'grid' ? (
                   <div className="rem-grid">
-                    {group.reminders.map(r => <ReminderCard key={r.id} reminder={r} onEdit={handleEdit} onDelete={setConfirmDeleteId} />)}
+                    {group.reminders.map(r => <ReminderCard key={r.id} reminder={r} tags={tags} onEdit={handleEdit} onDelete={setConfirmDeleteId} />)}
                   </div>
                 ) : (
-                  group.reminders.map(r => <ReminderCard key={r.id} reminder={r} onEdit={handleEdit} onDelete={setConfirmDeleteId} />)
+                  group.reminders.map(r => <ReminderCard key={r.id} reminder={r} tags={tags} onEdit={handleEdit} onDelete={setConfirmDeleteId} />)
                 )}
               </div>
             ))}

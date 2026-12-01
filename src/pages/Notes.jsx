@@ -7,6 +7,7 @@ import ConfirmDialog from '../components/ConfirmDialog'
 import AskAiButton from '../components/AskAiButton'
 import '../css/Notes.css'
 import LoadFailed from '../components/LoadFailed'
+import { usePlannerRefresh } from '../api/plannerEvents'
 
 // Attachment binaries stay only in the encrypted offline cache. Approved text
 // from text attachments can be synchronized for user-scoped retrieval.
@@ -106,6 +107,17 @@ export default function Notes() {
     }).catch(error => setLoadError(error.message || 'Could not load your notes.'))
       .finally(() => setLoading(false))
   }, [user.id])
+
+  // Picks up a tag or edit Bobby made. An open note with unsaved typing keeps
+  // what is in the editor; only the list and tag catalog move under it.
+  usePlannerRefresh(() => Promise.all([getNotes(user.id), getTags()]).then(([n, t]) => {
+    setNotes(n)
+    setTags(t)
+    if (!dirty) {
+      const open = n.find(note => String(note.id) === String(selectedId))
+      if (open) { setEditTitle(open.title); setEditBody(open.body) }
+    }
+  }).catch(() => {}))
 
   useEffect(() => {
     const handleClickOutside = (e) => {
